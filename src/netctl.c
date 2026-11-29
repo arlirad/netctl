@@ -147,67 +147,108 @@ static void format_flags(uint32_t flags, char* output, size_t capacity) {
     snprintf(output, capacity, "%s,%s", admin, up);
 }
 
-static int print_link(const astia_nlmsghdr* header, const uint8_t* body) {
+#define NETCTL_MAX_LINKS 64
+#define NETCTL_MAX_ADDRESSES 64
+
+struct link_record {
+    astia_nl_link link;
+};
+
+struct address_record {
+    astia_nl_address address;
+};
+
+static struct link_record    links[NETCTL_MAX_LINKS];
+static unsigned              link_count;
+static struct address_record addresses[NETCTL_MAX_ADDRESSES];
+static unsigned              address_count;
+
+static int collect_link(const astia_nlmsghdr* header, const uint8_t* body) {
     if (header->length - sizeof *header < sizeof(astia_nl_link))
         return -EIO;
 
-    astia_nl_link link = {0};
+    if (link_count >= NETCTL_MAX_LINKS)
+        return -ENOSPC;
 
-    memcpy(&link, body, sizeof link);
-
-    char flags[32];
-
-    format_flags(link.flags, flags, sizeof flags);
-
-    printf("%-5u %-10s %-10s %-5u %-18s ", (unsigned) link.index, link.name,
-           kind_name(link.kind), (unsigned) link.mtu, flags);
-
-    if (link.address_length == 0) {
-        printf("-\n");
-    }
-    else {
-        for (unsigned i = 0; i < link.address_length; ++i) {
-            printf("%s%02x", i == 0 ? "" : ":", link.address[i]);
-        }
-
-        printf("\n");
-    }
+    memcpy(&links[link_count++].link, body, sizeof(astia_nl_link));
 
     return 0;
 }
 
-static int print_address(const astia_nlmsghdr* header, const uint8_t* body) {
+static int collect_address(const astia_nlmsghdr* header, const uint8_t* body) {
     if (header->length - sizeof *header < sizeof(astia_nl_address))
         return -EIO;
 
-    astia_nl_address address = {0};
+    if (address_count >= NETCTL_MAX_ADDRESSES)
+        return -ENOSPC;
 
-    memcpy(&address, body, sizeof address);
-
-    char text[INET_ADDRSTRLEN] = "?";
-
-    if (address.family == AF_INET && address.length == 4)
-        (void) inet_ntop(AF_INET, address.bytes, text, sizeof text);
-
-    const char* family = address.family == AF_INET ? "inet" : "other";
-
-    printf("%-5u %-10s %-5s %-16s /%u\n", (unsigned) address.index, address.name, family,
-           text, (unsigned) address.prefix);
+    memcpy(&addresses[address_count++].address, body, sizeof(astia_nl_address));
 
     return 0;
 }
 
-static int dump_links(int fd) {
-    printf("%-5s %-10s %-10s %-5s %-18s %s\n", "index", "name", "kind", "mtu", "flags",
-           "address");
+static void print_hardware_address(const astia_nl_link* entry) {
+    if (entry->address_length == 0) {
+        printf("-\n");
 
-    return nl_dump(fd, ASTIA_NL_GETLINK, print_link);
+        return;
+    }
+
+    for (unsigned i = 0; i < entry->address_length; ++i)
+        printf("%s%02x", i == 0 ? "" : ":", entry->address[i]);
+
+    printf("\n");
 }
 
-static int dump_addresses(int fd) {
-    printf("%-5s %-10s %-5s %-16s %s\n", "index", "name", "family", "address", "prefix");
+static void print_address_line(const astia_nl_address* entry) {
+    char text[INET_ADDRSTRLEN] = "?";
 
-    return nl_dump(fd, ASTIA_NL_GETADDR, print_address);
+    if (entry->family == AF_INET && entry->length == 4)
+        (void) inet_ntop(AF_INET, entry->bytes, text, sizeof text);
+
+    const char* family = entry->family == AF_INET ? "inet" : "other";
+
+    printf("\t%s:\t%s/%u\n", family, text, (unsigned) entry->prefix);
+}
+
+/// Interfaces as a tree: one header line per link and its addresses indented
+/// underneath, the shape `ip addr` users expect.  The dumps arrive as two
+/// streams, so both are collected before anything is printed.
+static int dump_tree(int fd, int with_addresses) {
+    link_count    = 0;
+    address_count = 0;
+
+    int rc = nl_dump(fd, ASTIA_NL_GETLINK, collect_link);
+    if (rc < 0)
+        return rc;
+
+    if (with_addresses) {
+        rc = nl_dump(fd, ASTIA_NL_GETADDR, collect_address);
+        if (rc < 0)
+            return rc;
+    }
+
+    for (unsigned i = 0; i < link_count; ++i) {
+        const astia_nl_link* entry = &links[i].link;
+
+        char flags[32];
+
+        format_flags(entry->flags, flags, sizeof flags);
+
+        printf("%u:\t%s\t%s\t%u\t%s\t", (unsigned) entry->index, entry->name,
+               kind_name(entry->kind), (unsigned) entry->mtu, flags);
+        print_hardware_address(entry);
+
+        if (!with_addresses)
+            continue;
+
+        for (unsigned a = 0; a < address_count; ++a) {
+            if (addresses[a].address.index == entry->index)
+                print_address_line(&addresses[a].address);
+        }
+    }
+
+    return 0;
 }
 
 static int parse_address(const char* text, uint8_t bytes[4], uint8_t* prefix) {
@@ -285,17 +326,12 @@ int main(int argc, char** argv) {
 
     int rc = 0;
 
-    if (argc == 1 || (argc == 2 && strcmp(argv[1], "show") == 0)) {
-        rc = dump_links(fd);
-        if (rc == 0)
-            rc = dump_addresses(fd);
-    }
-    else if (argc == 2 && strcmp(argv[1], "link") == 0) {
-        rc = dump_links(fd);
-    }
-    else if (argc == 2 && strcmp(argv[1], "addr") == 0) {
-        rc = dump_addresses(fd);
-    }
+    if (argc == 1 || (argc == 2 && strcmp(argv[1], "show") == 0))
+        rc = dump_tree(fd, 1);
+    else if (argc == 2 && strcmp(argv[1], "link") == 0)
+        rc = dump_tree(fd, 0);
+    else if (argc == 2 && strcmp(argv[1], "addr") == 0)
+        rc = dump_tree(fd, 1);
     else if (argc >= 5 && strcmp(argv[1], "link") == 0 && strcmp(argv[2], "set") == 0) {
         astia_nl_link request = {0};
 

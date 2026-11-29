@@ -78,7 +78,7 @@ int main(void) {
 
     printf("netctl-smoke: flags=0x%x\n", (unsigned) flags.ifr_flags);
 
-    if (set_address(fd, SIOCSIFADDR, "10.0.2.15") < 0 ||
+    if (set_address(fd, SIOCSIFADDR, "10.0.2.16") < 0 ||
         set_address(fd, SIOCSIFNETMASK, "255.255.255.0") < 0) {
         printf("netctl-smoke: address ioctl failed errno=%d\n", errno);
 
@@ -107,7 +107,7 @@ int main(void) {
     struct sockaddr_in* address = (struct sockaddr_in*) &flags.ifr_addr;
 
     if (inet_ntop(AF_INET, &address->sin_addr, text, sizeof text) == NULL ||
-        strcmp(text, "10.0.2.15") != 0) {
+        strcmp(text, "10.0.2.16") != 0) {
         printf("netctl-smoke: address readback mismatch '%s'\n", text);
 
         return 16;
