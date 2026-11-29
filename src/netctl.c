@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -221,6 +222,53 @@ static void print_address_line(const astia_nl_address* entry) {
     printf("\n");
 }
 
+static int print_route(const astia_nlmsghdr* header, const uint8_t* body) {
+    if (header->length - sizeof *header < sizeof(astia_nl_route))
+        return -EIO;
+
+    astia_nl_route value = {0};
+
+    memcpy(&value, body, sizeof value);
+
+    if (value.destination_length == 0) {
+        printf("default");
+    }
+    else {
+        char text[INET_ADDRSTRLEN] = "?";
+
+        if (value.family == AF_INET && value.address_length == 4)
+            (void) inet_ntop(AF_INET, value.destination, text, sizeof text);
+
+        printf("%s/%u", text, (unsigned) value.destination_length);
+    }
+
+    if (value.gateway_length == 4) {
+        char gateway[INET_ADDRSTRLEN] = "?";
+
+        if (inet_ntop(AF_INET, value.gateway, gateway, sizeof gateway) != NULL)
+            printf(" via %s", gateway);
+    }
+
+    printf(" dev %s metric %u", value.name, (unsigned) value.metric);
+
+    if ((value.flags & ASTIA_NL_ROUTE_ONLINK) != 0)
+        printf(" onlink");
+
+    if ((value.flags & ASTIA_NL_ROUTE_REJECT) != 0)
+        printf(" reject");
+
+    if ((value.flags & ASTIA_NL_ROUTE_BLACKHOLE) != 0)
+        printf(" blackhole");
+
+    printf("\n");
+
+    return 0;
+}
+
+static int dump_routes(int fd) {
+    return nl_dump(fd, ASTIA_NL_GETROUTE, print_route);
+}
+
 /// Interfaces as a tree: one header line per link and its addresses indented
 /// underneath, the shape `ip addr` users expect.  The dumps arrive as two
 /// streams, so both are collected before anything is printed.
@@ -245,8 +293,19 @@ static int dump_tree(int fd, int with_addresses) {
 
         format_flags(entry->flags, flags, sizeof flags);
 
-        printf("%u:\t%s\t%s\t%u\t%s\t", (unsigned) entry->index, entry->name,
-               kind_name(entry->kind), (unsigned) entry->mtu, flags);
+        char line[128];
+
+        const int length =
+            snprintf(line, sizeof line, "%u:\t%s\t%s\t%u\t%s\t", (unsigned) entry->index,
+                     entry->name, kind_name(entry->kind), (unsigned) entry->mtu, flags);
+
+        if (length > 0) {
+            const size_t written =
+                (size_t) length < sizeof line ? (size_t) length : sizeof line - 1;
+
+            (void) fwrite(line, 1, written, stdout);
+        }
+
         print_hardware_address(entry);
 
         if (!with_addresses)
@@ -289,6 +348,70 @@ static int parse_address(const char* text, uint8_t bytes[4], uint8_t* prefix) {
     }
 
     return inet_pton(AF_INET, copy, bytes) == 1;
+}
+
+/// Parse `add|del DST[/PREFIX] [via GW] dev IF [metric N]` into a request.
+static int route_change(int fd, uint16_t type, int argc, char** argv) {
+    astia_nl_route request = {0};
+    uint8_t        prefix  = 0;
+
+    bool has_dev = false;
+
+    request.family         = AF_INET;
+    request.address_length = 4;
+    request.table          = ASTIA_NL_TABLE_MAIN;
+
+    for (int i = 3; i < argc; ++i) {
+        if (strcmp(argv[i], "via") == 0 && i + 1 < argc) {
+            if (!parse_address(argv[++i], request.gateway, &prefix) || prefix != 32)
+                return -EINVAL;
+
+            request.gateway_length = 4;
+        }
+        else if (strcmp(argv[i], "dev") == 0 && i + 1 < argc) {
+            if (strlen(argv[++i]) >= sizeof request.name)
+                return -EINVAL;
+
+            strcpy(request.name, argv[i]);
+
+            has_dev = true;
+        }
+        else if (strcmp(argv[i], "metric") == 0 && i + 1 < argc) {
+            char* end = NULL;
+
+            errno = 0;
+
+            const unsigned long metric = strtoul(argv[++i], &end, 10);
+
+            if (errno != 0 || end == argv[i] || *end != '\0')
+                return -EINVAL;
+
+            request.metric = (uint32_t) metric;
+        }
+        else if (i == 3) {
+            if (strcmp(argv[i], "default") == 0)
+                request.destination_length = 0;
+            else if (!parse_address(argv[i], request.destination, &prefix))
+                return -EINVAL;
+            else
+                request.destination_length = prefix;
+        }
+        else {
+            return -EINVAL;
+        }
+    }
+
+    if (!has_dev || (type == ASTIA_NL_SETROUTE && request.gateway_length == 0))
+        request.flags |= ASTIA_NL_ROUTE_ONLINK;
+
+    if (!has_dev)
+        return -EINVAL;
+
+    const int rc = nl_send(fd, type, &request, sizeof request);
+    if (rc < 0)
+        return rc;
+
+    return nl_expect_ack(fd);
 }
 
 static int gateway_request(int fd, uint16_t type, const char* name, const char* text) {
@@ -341,7 +464,8 @@ static int address_request(int fd, uint16_t type, const char* name, const char* 
 static int print_usage(void) {
     return su_help("netctl",
                    "show | link [set IF up|down|mtu N] | "
-                   "addr [set|del IF IP[/PREFIX]] | addr gateway [set IF GW|del IF]",
+                   "addr [set|del IF IP[/PREFIX]] | addr gateway [set IF GW|del IF] | "
+                   "route [show | add|del DST[/PREFIX] [via GW] dev IF [metric N]]",
                    "Show and configure network interfaces through the Astia netlink\n"
                    "control socket.  Mutations require effective UID zero.");
 }
@@ -370,6 +494,18 @@ int main(int argc, char** argv) {
     }
     else if (argc == 2 && strcmp(argv[1], "addr") == 0) {
         rc = dump_tree(fd, 1);
+    }
+    else if (argc == 2 && strcmp(argv[1], "route") == 0) {
+        rc = dump_routes(fd);
+    }
+    else if (argc == 3 && strcmp(argv[1], "route") == 0 && strcmp(argv[2], "show") == 0) {
+        rc = dump_routes(fd);
+    }
+    else if (argc >= 4 && strcmp(argv[1], "route") == 0 &&
+             (strcmp(argv[2], "add") == 0 || strcmp(argv[2], "del") == 0)) {
+        rc = route_change(
+            fd, strcmp(argv[2], "add") == 0 ? ASTIA_NL_SETROUTE : ASTIA_NL_DELROUTE, argc,
+            argv);
     }
     else if (argc >= 5 && strcmp(argv[1], "link") == 0 && strcmp(argv[2], "set") == 0) {
         astia_nl_link request = {0};
@@ -436,7 +572,9 @@ int main(int argc, char** argv) {
 
         return su_usage("netctl", "show | link [set IF up|down|mtu N] | "
                                   "addr [set|del IF IP[/PREFIX]] | "
-                                  "addr gateway [set IF GW|del IF]");
+                                  "addr gateway [set IF GW|del IF] | "
+                                  "route [show | add|del DST[/PREFIX] "
+                                  "[via GW] dev IF [metric N]]");
     }
 
     close(fd);

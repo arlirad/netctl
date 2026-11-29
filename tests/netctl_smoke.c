@@ -172,13 +172,117 @@ int main(void) {
         return 23;
     }
 
+    char* route_set[] = {(char*) "netctl",       (char*) "route", (char*) "add",
+                         (char*) "10.10.0.0/16", (char*) "via",   (char*) "192.168.1.254",
+                         (char*) "dev",          (char*) "eth0",  NULL};
+
+    if (run("/bin/netctl", route_set) != 0) {
+        printf("netctl-smoke: route add failed\n");
+
+        return 24;
+    }
+
+    char* route_show[] = {(char*) "netctl", (char*) "route", NULL};
+
+    if (run("/bin/netctl", route_show) != 0) {
+        printf("netctl-smoke: route show failed\n");
+
+        return 25;
+    }
+
+    char* default_route[] = {
+        (char*) "netctl",    (char*) "route", (char*) "add",
+        (char*) "0.0.0.0/0", (char*) "via",   (char*) "192.168.1.253",
+        (char*) "dev",       (char*) "eth0",  NULL};
+
+    if (run("/bin/netctl", default_route) != 0) {
+        printf("netctl-smoke: default route add failed\n");
+
+        return 28;
+    }
+
+    if (run("/bin/netctl", route_show) != 0) {
+        printf("netctl-smoke: route show after default failed\n");
+
+        return 29;
+    }
+
+    char* default_del[] = {(char*) "netctl",    (char*) "route", (char*) "del",
+                           (char*) "0.0.0.0/0", (char*) "via",   (char*) "192.168.1.253",
+                           (char*) "dev",       (char*) "eth0",  NULL};
+
+    if (run("/bin/netctl", default_del) != 0) {
+        printf("netctl-smoke: default route del failed\n");
+
+        return 30;
+    }
+
+    char* route_del[] = {(char*) "netctl",       (char*) "route", (char*) "del",
+                         (char*) "10.10.0.0/16", (char*) "via",   (char*) "192.168.1.254",
+                         (char*) "dev",          (char*) "eth0",  NULL};
+
+    if (run("/bin/netctl", route_del) != 0) {
+        printf("netctl-smoke: route del failed\n");
+
+        return 26;
+    }
+
+    char* bad_prefix[] = {
+        (char*) "netctl", (char*) "route", (char*) "add", (char*) "10.0.0.0/33",
+        (char*) "dev",    (char*) "eth0",  NULL};
+
+    if (run("/bin/netctl", bad_prefix) == 0) {
+        printf("netctl-smoke: route with a bad prefix was accepted\n");
+
+        return 31;
+    }
+
+    char* bad_gateway[] = {(char*) "netctl",     (char*) "route", (char*) "add",
+                           (char*) "10.0.0.0/8", (char*) "via",   (char*) "not-an-ip",
+                           (char*) "dev",        (char*) "eth0",  NULL};
+
+    if (run("/bin/netctl", bad_gateway) == 0) {
+        printf("netctl-smoke: route with a bad gateway was accepted\n");
+
+        return 32;
+    }
+
+    char* bad_device[] = {
+        (char*) "netctl", (char*) "route",   (char*) "add", (char*) "default",
+        (char*) "dev",    (char*) "missing", NULL};
+
+    if (run("/bin/netctl", bad_device) == 0) {
+        printf("netctl-smoke: route for a missing device was accepted\n");
+
+        return 33;
+    }
+
+    char* missing_route[] = {
+        (char*) "netctl", (char*) "route", (char*) "del", (char*) "10.99.0.0/16",
+        (char*) "dev",    (char*) "eth0",  NULL};
+
+    if (run("/bin/netctl", missing_route) == 0) {
+        printf("netctl-smoke: deleting a missing route succeeded\n");
+
+        return 34;
+    }
+
+    char* no_device[] = {(char*) "netctl", (char*) "route", (char*) "add",
+                         (char*) "10.0.0.0/8", NULL};
+
+    if (run("/bin/netctl", no_device) == 0) {
+        printf("netctl-smoke: route without a device was accepted\n");
+
+        return 35;
+    }
+
     char* gateway_del[] = {(char*) "netctl", (char*) "addr", (char*) "gateway",
                            (char*) "del",    (char*) "eth0", NULL};
 
     if (run("/bin/netctl", gateway_del) != 0) {
         printf("netctl-smoke: netctl gateway del failed\n");
 
-        return 24;
+        return 27;
     }
 
     printf("NETCTL_SMOKE_OK\n");
