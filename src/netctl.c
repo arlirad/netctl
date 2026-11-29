@@ -194,8 +194,9 @@ static void print_hardware_address(const astia_nl_link* entry) {
         return;
     }
 
-    for (unsigned i = 0; i < entry->address_length; ++i)
+    for (unsigned i = 0; i < entry->address_length; ++i) {
         printf("%s%02x", i == 0 ? "" : ":", entry->address[i]);
+    }
 
     printf("\n");
 }
@@ -326,12 +327,15 @@ int main(int argc, char** argv) {
 
     int rc = 0;
 
-    if (argc == 1 || (argc == 2 && strcmp(argv[1], "show") == 0))
+    if (argc == 1 || (argc == 2 && strcmp(argv[1], "show") == 0)) {
         rc = dump_tree(fd, 1);
-    else if (argc == 2 && strcmp(argv[1], "link") == 0)
+    }
+    else if (argc == 2 && strcmp(argv[1], "link") == 0) {
         rc = dump_tree(fd, 0);
-    else if (argc == 2 && strcmp(argv[1], "addr") == 0)
+    }
+    else if (argc == 2 && strcmp(argv[1], "addr") == 0) {
         rc = dump_tree(fd, 1);
+    }
     else if (argc >= 5 && strcmp(argv[1], "link") == 0 && strcmp(argv[2], "set") == 0) {
         astia_nl_link request = {0};
 
