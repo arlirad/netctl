@@ -152,10 +152,33 @@ int main(void) {
         return 21;
     }
 
+    char* gateway_set[] = {(char*) "netctl",
+                           (char*) "addr",
+                           (char*) "gateway",
+                           (char*) "set",
+                           (char*) "eth0",
+                           (char*) "192.168.1.1",
+                           NULL};
+
+    if (run("/bin/netctl", gateway_set) != 0) {
+        printf("netctl-smoke: netctl gateway set failed\n");
+
+        return 22;
+    }
+
     if (run("/bin/netctl", show) != 0) {
         printf("netctl-smoke: final netctl show failed\n");
 
-        return 22;
+        return 23;
+    }
+
+    char* gateway_del[] = {(char*) "netctl", (char*) "addr", (char*) "gateway",
+                           (char*) "del",    (char*) "eth0", NULL};
+
+    if (run("/bin/netctl", gateway_del) != 0) {
+        printf("netctl-smoke: netctl gateway del failed\n");
+
+        return 24;
     }
 
     printf("NETCTL_SMOKE_OK\n");

@@ -209,7 +209,16 @@ static void print_address_line(const astia_nl_address* entry) {
 
     const char* family = entry->family == AF_INET ? "inet" : "other";
 
-    printf("\t%s:\t%s/%u\n", family, text, (unsigned) entry->prefix);
+    printf("\t%s:\t%s/%u", family, text, (unsigned) entry->prefix);
+
+    if (entry->family == AF_INET && entry->gateway_length == 4) {
+        char gateway[INET_ADDRSTRLEN] = "?";
+
+        if (inet_ntop(AF_INET, entry->gateway, gateway, sizeof gateway) != NULL)
+            printf(" via %s", gateway);
+    }
+
+    printf("\n");
 }
 
 /// Interfaces as a tree: one header line per link and its addresses indented
@@ -282,6 +291,31 @@ static int parse_address(const char* text, uint8_t bytes[4], uint8_t* prefix) {
     return inet_pton(AF_INET, copy, bytes) == 1;
 }
 
+static int gateway_request(int fd, uint16_t type, const char* name, const char* text) {
+    astia_nl_address request = {0};
+
+    if (strlen(name) >= sizeof request.name)
+        return -EINVAL;
+
+    strcpy(request.name, name);
+
+    request.family = AF_INET;
+    request.length = 4;
+
+    if (type == ASTIA_NL_SETGATEWAY) {
+        uint8_t prefix = 32;
+
+        if (!parse_address(text, request.bytes, &prefix))
+            return -EINVAL;
+    }
+
+    const int rc = nl_send(fd, type, &request, sizeof request);
+    if (rc < 0)
+        return rc;
+
+    return nl_expect_ack(fd);
+}
+
 static int address_request(int fd, uint16_t type, const char* name, const char* text) {
     astia_nl_address request = {0};
 
@@ -306,7 +340,8 @@ static int address_request(int fd, uint16_t type, const char* name, const char* 
 
 static int print_usage(void) {
     return su_help("netctl",
-                   "show | link [set IF up|down|mtu N] | addr [set|del IF IP[/PREFIX]]",
+                   "show | link [set IF up|down|mtu N] | "
+                   "addr [set|del IF IP[/PREFIX]] | addr gateway [set IF GW|del IF]",
                    "Show and configure network interfaces through the Astia netlink\n"
                    "control socket.  Mutations require effective UID zero.");
 }
@@ -381,6 +416,14 @@ int main(int argc, char** argv) {
         if (rc == 0)
             rc = nl_expect_ack(fd);
     }
+    else if (argc == 6 && strcmp(argv[1], "addr") == 0 &&
+             strcmp(argv[2], "gateway") == 0 && strcmp(argv[3], "set") == 0) {
+        rc = gateway_request(fd, ASTIA_NL_SETGATEWAY, argv[4], argv[5]);
+    }
+    else if (argc == 5 && strcmp(argv[1], "addr") == 0 &&
+             strcmp(argv[2], "gateway") == 0 && strcmp(argv[3], "del") == 0) {
+        rc = gateway_request(fd, ASTIA_NL_DELGATEWAY, argv[4], NULL);
+    }
     else if (argc == 5 && strcmp(argv[1], "addr") == 0 &&
              (strcmp(argv[2], "set") == 0 || strcmp(argv[2], "del") == 0)) {
         const uint16_t type =
@@ -392,7 +435,8 @@ int main(int argc, char** argv) {
         close(fd);
 
         return su_usage("netctl", "show | link [set IF up|down|mtu N] | "
-                                  "addr [set|del IF IP[/PREFIX]]");
+                                  "addr [set|del IF IP[/PREFIX]] | "
+                                  "addr gateway [set IF GW|del IF]");
     }
 
     close(fd);

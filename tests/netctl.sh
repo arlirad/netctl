@@ -97,7 +97,8 @@ if [ "$status" -ne 1 ]; then
 fi
 
 for pattern in "NETCTL_SMOKE_OK" "1:[[:space:]]+eth0" \
-    "inet:[[:space:]]+192[.]168[.]1[.]5/24" "admin-down"; do
+    "inet:[[:space:]]+192[.]168[.]1[.]5/24" "via 192[.]168[.]1[.]1" \
+    "admin-down"; do
     if ! grep -qE "$pattern" "$log"; then
         echo "netctl smoke: missing output: $pattern" >&2
         exit 1
