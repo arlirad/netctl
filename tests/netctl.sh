@@ -77,9 +77,11 @@ cp "$build/netctl_smoke" "$build/root/sbin/init"
 (cd "$build/root" && find . -print | sort |
     cpio -o --format=newc --quiet) >"$build/initrd.cpio"
 
+initrd=$("$root/toolchain/compress-initrd.sh" "$build/initrd.cpio")
+
 log=$build/qemu.log
 set +e
-timeout 220 "$qemu" -m 128M -kernel "$kernel" -initrd "$build/initrd.cpio" \
+timeout 220 "$qemu" -m 128M -kernel "$kernel" -initrd "$initrd" \
     -device rtl8139,netdev=net0 -netdev user,id=net0 \
     -serial "file:$log" \
     -display none \
