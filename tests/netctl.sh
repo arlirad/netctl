@@ -99,7 +99,11 @@ fi
 for pattern in "NETCTL_SMOKE_OK" "1:[[:space:]]+eth0" \
     "inet:[[:space:]]+192[.]168[.]1[.]5/24" "via 192[.]168[.]1[.]1" \
     "10[.]10[.]0[.]0/16 via 192[.]168[.]1[.]254 dev eth0" \
-    "default via 192[.]168[.]1[.]253 dev eth0" "admin-down"; do
+    "default via 192[.]168[.]1[.]253 dev eth0" "admin-down" \
+    "10[.]11[.]0[.]0/16 dev eth0 metric 100" \
+    "10[.]12[.]0[.]0/16 dev eth0 metric 4294967295" \
+    "metric: '4294967296' is out of range 0[.][.]4294967295" \
+    "metric: '-1' is out of range 0[.][.]4294967295"; do
     if ! grep -qE "$pattern" "$log"; then
         echo "netctl smoke: missing output: $pattern" >&2
         exit 1

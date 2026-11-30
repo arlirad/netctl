@@ -350,6 +350,34 @@ static int parse_address(const char* text, uint8_t bytes[4], uint8_t* prefix) {
     return inet_pton(AF_INET, copy, bytes) == 1;
 }
 
+static int parse_u32(const char* text, const char* name, uint32_t* output) {
+    const char* first = text;
+
+    while (*first == ' ' || (*first >= '\t' && *first <= '\r')) {
+        ++first;
+    }
+
+    char* end = NULL;
+
+    errno = 0;
+
+    const unsigned long value = strtoul(text, &end, 10);
+
+    if (*first == '-' || errno == ERANGE || value > UINT32_MAX) {
+        fprintf(stderr, "netctl: %s: '%s' is out of range 0..%u\n", name, text,
+                (unsigned) UINT32_MAX);
+
+        return 0;
+    }
+
+    if (end == text || *end != '\0')
+        return 0;
+
+    *output = (uint32_t) value;
+
+    return 1;
+}
+
 /// Parse `add|del DST[/PREFIX] [via GW] dev IF [metric N]` into a request.
 static int route_change(int fd, uint16_t type, int argc, char** argv) {
     astia_nl_route request = {0};
@@ -377,16 +405,8 @@ static int route_change(int fd, uint16_t type, int argc, char** argv) {
             has_dev = true;
         }
         else if (strcmp(argv[i], "metric") == 0 && i + 1 < argc) {
-            char* end = NULL;
-
-            errno = 0;
-
-            const unsigned long metric = strtoul(argv[++i], &end, 10);
-
-            if (errno != 0 || end == argv[i] || *end != '\0')
+            if (!parse_u32(argv[++i], "metric", &request.metric))
                 return -EINVAL;
-
-            request.metric = (uint32_t) metric;
         }
         else if (i == 3) {
             if (strcmp(argv[i], "default") == 0)

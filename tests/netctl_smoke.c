@@ -267,6 +267,89 @@ int main(void) {
         return 34;
     }
 
+    char* metric_route[] = {(char*) "netctl",       (char*) "route", (char*) "add",
+                            (char*) "10.11.0.0/16", (char*) "dev",   (char*) "eth0",
+                            (char*) "metric",       (char*) "100",   NULL};
+
+    if (run("/bin/netctl", metric_route) != 0) {
+        printf("netctl-smoke: route add with a metric failed\n");
+
+        return 36;
+    }
+
+    char* metric_max[] = {(char*) "netctl",       (char*) "route",      (char*) "add",
+                          (char*) "10.12.0.0/16", (char*) "dev",        (char*) "eth0",
+                          (char*) "metric",       (char*) "4294967295", NULL};
+
+    if (run("/bin/netctl", metric_max) != 0) {
+        printf("netctl-smoke: route add with metric 4294967295 failed\n");
+
+        return 37;
+    }
+
+    if (run("/bin/netctl", route_show) != 0) {
+        printf("netctl-smoke: route show after metric routes failed\n");
+
+        return 38;
+    }
+
+    char* metric_over[] = {(char*) "netctl",       (char*) "route",      (char*) "add",
+                           (char*) "10.13.0.0/16", (char*) "dev",        (char*) "eth0",
+                           (char*) "metric",       (char*) "4294967296", NULL};
+
+    if (run("/bin/netctl", metric_over) == 0) {
+        printf("netctl-smoke: route with metric 4294967296 was accepted\n");
+
+        return 39;
+    }
+
+    char* metric_huge[] = {(char*) "netctl",
+                           (char*) "route",
+                           (char*) "add",
+                           (char*) "10.13.0.0/16",
+                           (char*) "dev",
+                           (char*) "eth0",
+                           (char*) "metric",
+                           (char*) "999999999999999999999999999999",
+                           NULL};
+
+    if (run("/bin/netctl", metric_huge) == 0) {
+        printf("netctl-smoke: route with an oversized metric was accepted\n");
+
+        return 40;
+    }
+
+    char* metric_negative[] = {(char*) "netctl",       (char*) "route", (char*) "add",
+                               (char*) "10.13.0.0/16", (char*) "dev",   (char*) "eth0",
+                               (char*) "metric",       (char*) "-1",    NULL};
+
+    if (run("/bin/netctl", metric_negative) == 0) {
+        printf("netctl-smoke: route with a negative metric was accepted\n");
+
+        return 41;
+    }
+
+    char* metric_del[] = {(char*) "netctl",       (char*) "route", (char*) "del",
+                          (char*) "10.11.0.0/16", (char*) "dev",   (char*) "eth0",
+                          (char*) "metric",       (char*) "100",   NULL};
+
+    if (run("/bin/netctl", metric_del) != 0) {
+        printf("netctl-smoke: route del with a metric failed\n");
+
+        return 42;
+    }
+
+    char* metric_max_del[] = {
+        (char*) "netctl",       (char*) "route",      (char*) "del",
+        (char*) "10.12.0.0/16", (char*) "dev",        (char*) "eth0",
+        (char*) "metric",       (char*) "4294967295", NULL};
+
+    if (run("/bin/netctl", metric_max_del) != 0) {
+        printf("netctl-smoke: route del with metric 4294967295 failed\n");
+
+        return 43;
+    }
+
     char* no_device[] = {(char*) "netctl", (char*) "route", (char*) "add",
                          (char*) "10.0.0.0/8", NULL};
 
