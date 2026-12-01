@@ -98,7 +98,8 @@ if [ "$status" -ne 1 ]; then
     exit 1
 fi
 
-for pattern in "NETCTL_SMOKE_OK" "1:[[:space:]]+eth0" \
+for pattern in "NETCTL_SMOKE_OK" "[0-9]+:[[:space:]]+eth0" \
+    "[0-9]+:[[:space:]]+lo" "inet:[[:space:]]+127[.]0[.]0[.]1/8" \
     "inet:[[:space:]]+192[.]168[.]1[.]5/24" "via 192[.]168[.]1[.]1" \
     "10[.]10[.]0[.]0/16 via 192[.]168[.]1[.]254 dev eth0" \
     "default via 192[.]168[.]1[.]253 dev eth0" "admin-down" \
