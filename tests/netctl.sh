@@ -55,14 +55,14 @@ done
 rm -rf "$build/root"
 mkdir -p "$build/root/mod" "$build/root/bin" "$build/root/sbin" "$build/output"
 
-ASTIA_SYSROOT="$sysroot" ASTIA_CRT0="$crt0" SYSUTILS_BUILD="$build/output" \
-    "$root/utils/sysutils/build.sh"
+ASTIA_SYSROOT="$sysroot" ASTIA_CRT0="$crt0" ASTIA_TOOL_BUILD="$build/output" \
+    "$root/utils/netctl/build.sh"
 
 common="--target=$target -ffreestanding -fno-builtin -fno-pic -fno-pie \
     -fno-stack-protector -fno-asynchronous-unwind-tables -mno-red-zone"
 # shellcheck disable=SC2086
 $clang $common -nostdinc -isystem "$resource/include" -isystem "$sysroot/include" \
-    -c "$root/utils/sysutils/tests/netctl_smoke.c" -o "$build/netctl_smoke.o"
+    -c "$root/utils/netctl/tests/netctl_smoke.c" -o "$build/netctl_smoke.o"
 # shellcheck disable=SC2086
 $clang $common -nostdlib -nostartfiles -nodefaultlibs -static -Wl,-no-pie \
     -Wl,-e,_start -Wl,-Ttext-segment=0x40000000 -o "$build/netctl_smoke" \

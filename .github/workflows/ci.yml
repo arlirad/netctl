@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  component:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out this component
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: component
+
+      - name: Check out the integration tree
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: arlirad/astia
+          path: astia
+          submodules: false
+
+      - name: Expose the pinned LLVM tools
+        run: echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+
+      - name: Initialize the other components
+        run: astia/toolchain/init-submodules.sh
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            binutils clang-18 cmake cpio e2fsprogs g++-aarch64-linux-gnu gcc-aarch64-linux-gnu gzip lld-18 llvm-18 mtools ninja-build python3 qemu-system-x86 xorriso zstd
+
+      - name: Overlay this component
+        run: |
+          rm -rf astia/utils/netctl
+          mkdir -p astia/utils/netctl
+          cp -a component/. astia/utils/netctl/
+
+      - name: Configure
+        run: |
+          cmake -S astia -B build -G Ninja \
+            -DARCH=x86_64 -DPLATFORM=virt -DBOOT=virt \
+            -DASTIA_BUILD_TESTS=ON -DASTIA_CROSS_USERSPACE=ON -DASTIA_ENABLE_EXTERNAL_TESTS=ON -DASTIA_ENABLE_MANUAL_TESTS=OFF \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Test
+        run: ctest --test-dir build -R "astia_libc_cross|astia_netctl_qemu" --output-on-failure
