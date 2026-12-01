@@ -1,0 +1,25 @@
+name: C/C++ formatting
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  merge_group:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      full_tree:
+        description: Check every tracked C/C++ source and header file
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  clang-format:
+    uses: arlirad/astia/.github/workflows/reusable-format.yml@main
+    with:
+      full_tree: ${{ inputs.full_tree || false }}
