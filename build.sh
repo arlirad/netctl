@@ -16,12 +16,12 @@ mkdir -p "$out/obj" "$out/bin"
 
 $clang --target="$target" -ffreestanding -fno-builtin -fno-pic -fno-pie \
     -fno-stack-protector -fno-asynchronous-unwind-tables -mno-red-zone \
-    -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/include" \
+    -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/lib/include" -isystem "$sysroot/include" \
     -I"$root/src" -c "$root/src/netctl.c" -o "$out/obj/netctl.o"
 
 $clang --target="$target" -ffreestanding -fno-builtin -fno-pic -fno-pie \
     -fno-stack-protector -fno-asynchronous-unwind-tables -mno-red-zone \
-    -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/include" \
+    -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/lib/include" -isystem "$sysroot/include" \
     -nostdlib -nostartfiles -nodefaultlibs -static -Wl,-no-pie -Wl,-e,_start \
     -Wl,-Ttext-segment=0x40000000 -o "$out/bin/netctl" \
     "$crt0" "$out/obj/netctl.o" "$sysroot/lib/libastia_libc.a" "$builtins"
