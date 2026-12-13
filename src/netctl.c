@@ -1,6 +1,7 @@
 #include <astia/api/netlink.h>
 
 #include "common.h"
+#include "wifi_abi.h"
 #include <arpa/inet.h>
 #include <sys/socket.h>
 
@@ -481,11 +482,140 @@ static int address_request(int fd, uint16_t type, const char* name, const char* 
     return nl_expect_ack(fd);
 }
 
+static const char* wifi_cipher_name(uint8_t cipher) {
+    switch (cipher) {
+    case ASTIA_WIFI_CIPHER_OPEN:
+        return "open";
+    case ASTIA_WIFI_CIPHER_WPA2_PSK:
+        return "wpa2";
+    default:
+        return "unknown";
+    }
+}
+
+static int print_wifi_device(const astia_nlmsghdr* header, const uint8_t* body) {
+    if (header->length - sizeof *header < sizeof(astia_wifi_device))
+        return -EIO;
+
+    astia_wifi_device row = {0};
+
+    memcpy(&row, body, sizeof row);
+
+    char         name[ASTIA_WIFI_NAME_MAX + 1] = {0};
+    const size_t length =
+        row.name_length < ASTIA_WIFI_NAME_MAX ? row.name_length : ASTIA_WIFI_NAME_MAX;
+
+    memcpy(name, row.name, length);
+
+    printf("%-3u %-16s %s\n", row.index, name,
+           row.connected ? "connected" : "disconnected");
+
+    return 0;
+}
+
+static int print_wifi_bss(const astia_nlmsghdr* header, const uint8_t* body) {
+    if (header->length - sizeof *header < sizeof(astia_wifi_bss))
+        return -EIO;
+
+    astia_wifi_bss row = {0};
+
+    memcpy(&row, body, sizeof row);
+
+    char         ssid[ASTIA_WIFI_SSID_MAX + 1] = {0};
+    const size_t length =
+        row.ssid_length < ASTIA_WIFI_SSID_MAX ? row.ssid_length : ASTIA_WIFI_SSID_MAX;
+
+    memcpy(ssid, row.ssid, length);
+
+    printf("%02x:%02x:%02x:%02x:%02x:%02x %-32s ch%-3u %4d dBm %s\n", row.bssid[0],
+           row.bssid[1], row.bssid[2], row.bssid[3], row.bssid[4], row.bssid[5], ssid,
+           row.channel, row.signal, wifi_cipher_name(row.cipher));
+
+    return 0;
+}
+
+static int wifi_index(const char* text, uint32_t* index) {
+    char* end = NULL;
+
+    errno = 0;
+
+    const unsigned long value = strtoul(text, &end, 10);
+
+    if (errno != 0 || end == text || *end != '\0' || value > 0xfffffffful)
+        return -EINVAL;
+
+    *index = (uint32_t) value;
+
+    return 0;
+}
+
+static int wifi_mutation(int fd, uint16_t type, const void* body, uint32_t length) {
+    const int rc = nl_send(fd, type, body, length);
+
+    return rc < 0 ? rc : nl_expect_ack(fd);
+}
+
+static int wifi_command(int fd, int argc, char** argv) {
+    if (argc == 3 && strcmp(argv[2], "list") == 0)
+        return nl_dump(fd, ASTIA_NL_WIFI_GET_DEVICES, print_wifi_device);
+
+    if (argc == 3 && strcmp(argv[2], "results") == 0)
+        return nl_dump(fd, ASTIA_NL_WIFI_GET_SCAN, print_wifi_bss);
+
+    if (argc == 4 &&
+        (strcmp(argv[2], "scan") == 0 || strcmp(argv[2], "disconnect") == 0)) {
+        astia_wifi_interface request = {0};
+
+        const int rc = wifi_index(argv[3], &request.index);
+        if (rc < 0)
+            return rc;
+
+        return wifi_mutation(fd,
+                             strcmp(argv[2], "scan") == 0 ? ASTIA_NL_WIFI_SCAN
+                                                          : ASTIA_NL_WIFI_DISCONNECT,
+                             &request, sizeof request);
+    }
+
+    if ((argc == 5 || argc == 6) && strcmp(argv[2], "connect") == 0) {
+        astia_wifi_connect request = {0};
+
+        const int rc = wifi_index(argv[3], &request.index);
+        if (rc < 0)
+            return rc;
+
+        const size_t ssid_length = strlen(argv[4]);
+
+        if (ssid_length == 0 || ssid_length >= sizeof request.ssid)
+            return -EINVAL;
+
+        request.ssid_length = (uint8_t) ssid_length;
+
+        memcpy(request.ssid, argv[4], ssid_length);
+
+        if (argc == 6) {
+            const size_t passphrase_length = strlen(argv[5]);
+
+            if (passphrase_length >= sizeof request.passphrase)
+                return -EINVAL;
+
+            request.passphrase_length = (uint8_t) passphrase_length;
+
+            memcpy(request.passphrase, argv[5], passphrase_length);
+        }
+
+        return wifi_mutation(fd, ASTIA_NL_WIFI_CONNECT, &request, sizeof request);
+    }
+
+    return -EINVAL;
+}
+
 static int print_usage(void) {
     return su_help("netctl",
                    "show | link [set IF up|down|mtu N] | "
                    "addr [set|del IF IP[/PREFIX]] | addr gateway [set IF GW|del IF] | "
-                   "route [show | add|del DST[/PREFIX] [via GW] dev IF [metric N]]",
+                   "route [show | add|del DST[/PREFIX] [via GW] dev IF [metric N]] | "
+                   "wifi [list | results | scan IF | connect IF SSID [PSK] | "
+                   "disconnect IF]",
                    "Show and configure network interfaces through the Astia netlink\n"
                    "control socket.  Mutations require effective UID zero.");
 }
@@ -586,6 +716,9 @@ int main(int argc, char** argv) {
             strcmp(argv[2], "set") == 0 ? ASTIA_NL_SETADDR : ASTIA_NL_DELADDR;
 
         rc = address_request(fd, type, argv[3], argv[4]);
+    }
+    else if (argc >= 3 && strcmp(argv[1], "wifi") == 0) {
+        rc = wifi_command(fd, argc, argv);
     }
     else {
         close(fd);
