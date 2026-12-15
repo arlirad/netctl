@@ -37,12 +37,12 @@ mkdir -p "$out/obj" "$out/bin"
 
 $clang --target="$target" -ffreestanding -fno-builtin -fno-pic -fno-pie \
     -fno-stack-protector -fno-asynchronous-unwind-tables $arch_flags \
-    -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/lib/include" -isystem "$sysroot/include" \
+    -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/lib/include" \
     -I"$root/src" -c "$root/src/netctl.c" -o "$out/obj/netctl.o"
 
 $clang $link_flags --target="$target" -ffreestanding -fno-builtin -fno-pic -fno-pie \
     -fno-stack-protector -fno-asynchronous-unwind-tables $arch_flags \
-    -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/lib/include" -isystem "$sysroot/include" \
+    -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/lib/include" \
     -nostdlib -nostartfiles -nodefaultlibs -static -Wl,-no-pie -Wl,-e,_start \
     $base_flag -o "$out/bin/netctl" \
     "$crt0" "$out/obj/netctl.o" "$sysroot/lib/libastia_libc.a" "$builtins"
