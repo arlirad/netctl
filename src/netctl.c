@@ -4,6 +4,7 @@
 #include "wifi_abi.h"
 #include <arpa/inet.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 
 #include <errno.h>
 #include <stdbool.h>
@@ -591,6 +592,33 @@ static int wifi_command(int fd, int argc, char** argv) {
         request.ssid_length = (uint8_t) ssid_length;
 
         memcpy(request.ssid, argv[4], ssid_length);
+
+        // WPA2 belongs to the supplicant: hand a secured connect to wpad,
+        // which runs the four-way handshake and installs the keys.
+        if (argc == 6 && argv[5][0] != '\0') {
+            char index_text[16];
+
+            snprintf(index_text, sizeof index_text, "%u", request.index);
+
+            const pid_t pid = fork();
+            if (pid < 0)
+                return -errno;
+
+            if (pid == 0) {
+                char* const args[] = {"wpad",  "handshake", index_text,
+                                      argv[4], argv[5],     NULL};
+
+                execvp("wpad", args);
+                _exit(127);
+            }
+
+            int status = 0;
+
+            if (waitpid(pid, &status, 0) < 0)
+                return -errno;
+
+            return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+        }
 
         if (argc == 6) {
             const size_t passphrase_length = strlen(argv[5]);
