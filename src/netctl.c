@@ -4,6 +4,7 @@
 #include "wifi_abi.h"
 #include <arpa/inet.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 
 #include <errno.h>
@@ -556,6 +557,56 @@ static int wifi_mutation(int fd, uint16_t type, const void* body, uint32_t lengt
     return rc < 0 ? rc : nl_expect_ack(fd);
 }
 
+// One request to a running wpad daemon.  Negative when it is unreachable.
+static int wpad_request(const char* line) {
+    const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (fd < 0)
+        return -1;
+
+    struct sockaddr_un local  = {0};
+    struct sockaddr_un server = {0};
+
+    char local_path[64];
+
+    snprintf(local_path, sizeof local_path, "/tmp/netctl-%d", (int) getpid());
+    unlink(local_path);
+
+    local.sun_family = AF_UNIX;
+
+    strncpy(local.sun_path, local_path, sizeof local.sun_path - 1);
+
+    if (bind(fd, (struct sockaddr*) &local, sizeof local) != 0) {
+        close(fd);
+
+        return -1;
+    }
+
+    server.sun_family = AF_UNIX;
+
+    strncpy(server.sun_path, "/run/wpad.sock", sizeof server.sun_path - 1);
+
+    if (sendto(fd, line, strlen(line), 0, (struct sockaddr*) &server, sizeof server) <
+        0) {
+        close(fd);
+        unlink(local_path);
+
+        return -1;
+    }
+
+    char          reply[64] = {0};
+    const ssize_t length    = recvfrom(fd, reply, sizeof reply - 1, 0, NULL, NULL);
+
+    close(fd);
+    unlink(local_path);
+
+    if (length <= 0)
+        return -1;
+
+    int rc = 1;
+
+    return sscanf(reply, "rc=%d", &rc) == 1 ? rc : -1;
+}
+
 static int wifi_command(int fd, int argc, char** argv) {
     if (argc == 3 && strcmp(argv[2], "list") == 0)
         return nl_dump(fd, ASTIA_NL_WIFI_GET_DEVICES, print_wifi_device);
@@ -594,8 +645,18 @@ static int wifi_command(int fd, int argc, char** argv) {
         memcpy(request.ssid, argv[4], ssid_length);
 
         // WPA2 belongs to the supplicant: hand a secured connect to wpad,
-        // which runs the four-way handshake and installs the keys.
+        // which runs the four-way handshake and installs the keys.  Prefer a
+        // running daemon and fall back to a one-shot supplicant run.
         if (argc == 6 && argv[5][0] != '\0') {
+            char line[160];
+
+            snprintf(line, sizeof line, "connect %u %s %s", request.index, argv[4],
+                     argv[5]);
+
+            const int daemon_rc = wpad_request(line);
+            if (daemon_rc >= 0)
+                return daemon_rc;
+
             char index_text[16];
 
             snprintf(index_text, sizeof index_text, "%u", request.index);
