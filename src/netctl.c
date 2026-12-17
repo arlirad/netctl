@@ -695,6 +695,61 @@ static int wifi_command(int fd, int argc, char** argv) {
         return wifi_mutation(fd, ASTIA_NL_WIFI_CONNECT, &request, sizeof request);
     }
 
+    if ((argc == 5 || argc == 6 || argc == 7) && strcmp(argv[2], "ap") == 0) {
+        unsigned index = 0;
+
+        const int rc = wifi_index(argv[3], &index);
+        if (rc < 0)
+            return rc;
+
+        char index_text[16];
+
+        snprintf(index_text, sizeof index_text, "%u", index);
+
+        char* args[8];
+
+        int count = 0;
+
+        args[count++] = "wpad";
+        args[count++] = "ap";
+        args[count++] = index_text;
+        args[count++] = argv[4];
+
+        if (argc >= 6)
+            args[count++] = argv[5];
+
+        if (argc >= 7)
+            args[count++] = argv[6];
+
+        args[count] = NULL;
+
+        const pid_t pid = fork();
+        if (pid < 0)
+            return -errno;
+
+        if (pid == 0) {
+            execvp("wpad", args);
+            _exit(127);
+        }
+
+        int status = 0;
+
+        if (waitpid(pid, &status, 0) < 0)
+            return -errno;
+
+        return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+    }
+
+    if (argc == 4 && strcmp(argv[2], "ap-stop") == 0) {
+        astia_wifi_interface request = {0};
+
+        const int rc = wifi_index(argv[3], &request.index);
+        if (rc < 0)
+            return rc;
+
+        return wifi_mutation(fd, ASTIA_NL_WIFI_STOP_AP, &request, sizeof request);
+    }
+
     return -EINVAL;
 }
 
