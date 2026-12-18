@@ -22,6 +22,13 @@ case "$arch" in
         link_flags=-fuse-ld=lld
         base_flag="-Wl,--image-base=0x50000000"
         ;;
+    armv7)
+        target=${ASTIA_TARGET:-armv7-linux-gnueabihf}
+        arch_flags="-march=armv7-a -marm -mfloat-abi=soft"
+        builtins_glob=libgcc.a
+        link_flags=-fuse-ld=lld
+        base_flag=
+        ;;
     *) echo "netctl: unknown ASTIA_ARCH '$arch'" >&2; exit 1 ;;
 esac
 
@@ -31,6 +38,9 @@ resource_dir=$($clang --target="$target" -print-resource-dir)
 builtins=$(find "$resource_dir" -name "$builtins_glob" -print -quit 2>/dev/null || true)
 if [ -z "$builtins" ] && [ "$arch" = aarch64 ]; then
     builtins=$(aarch64-linux-gnu-gcc -print-libgcc-file-name)
+fi
+if [ -z "$builtins" ] && [ "$arch" = armv7 ] && command -v arm-none-eabi-gcc >/dev/null 2>&1; then
+    builtins=$(arm-none-eabi-gcc -print-libgcc-file-name)
 fi
 
 mkdir -p "$out/obj" "$out/bin"
