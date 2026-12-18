@@ -29,18 +29,29 @@ case "$arch" in
         link_flags=-fuse-ld=lld
         base_flag=
         ;;
+    mips64)
+        target=${ASTIA_TARGET:-mips64-linux-gnuabi64}
+        arch_flags="-march=mips64r2 -mabi=64 -mbig-endian"
+        builtins_glob=libclang_rt.builtins-mips64.a
+        link_flags=-fuse-ld=lld
+        base_flag="-Wl,--image-base=0x00400000"
+        ;;
     *) echo "netctl: unknown ASTIA_ARCH '$arch'" >&2; exit 1 ;;
 esac
 
 out=${ASTIA_TOOL_BUILD:-$root/build}
 
 resource_dir=$($clang --target="$target" -print-resource-dir)
-builtins=$(find "$resource_dir" -name "$builtins_glob" -print -quit 2>/dev/null || true)
+builtins=${ASTIA_BUILTINS:-$(find "$resource_dir" -name "$builtins_glob" -print -quit 2>/dev/null || true)}
 if [ -z "$builtins" ] && [ "$arch" = aarch64 ]; then
     builtins=$(aarch64-linux-gnu-gcc -print-libgcc-file-name)
 fi
 if [ -z "$builtins" ] && [ "$arch" = armv7 ] && command -v arm-none-eabi-gcc >/dev/null 2>&1; then
     builtins=$(arm-none-eabi-gcc -print-libgcc-file-name)
+fi
+if [ -z "$builtins" ] && [ "$arch" = mips64 ]; then
+    echo "netctl: ASTIA_BUILTINS is required for mips64 (soft-float helpers)" >&2
+    exit 1
 fi
 
 mkdir -p "$out/obj" "$out/bin"
