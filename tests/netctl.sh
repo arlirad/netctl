@@ -113,4 +113,21 @@ for pattern in "NETCTL_SMOKE_OK" "[0-9]+:[[:space:]]+eth0" \
     fi
 done
 
+lo_line=$(grep -E "[0-9]+:[[:space:]]+lo[[:space:]]+loopback" "$log" | head -n 1)
+
+if [ -z "$lo_line" ]; then
+    echo "netctl smoke: missing loopback link line" >&2
+    exit 1
+fi
+
+if printf '%s\n' "$lo_line" | grep -q "00:00:00:00:00:00"; then
+    echo "netctl smoke: loopback printed a hardware address: $lo_line" >&2
+    exit 1
+fi
+
+if ! printf '%s\n' "$lo_line" | grep -qE -- "-$"; then
+    echo "netctl smoke: loopback missing no-address placeholder: $lo_line" >&2
+    exit 1
+fi
+
 echo "netctl smoke: PASS"
