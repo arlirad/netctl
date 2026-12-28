@@ -192,7 +192,7 @@ static int collect_address(const astia_nlmsghdr* header, const uint8_t* body) {
 }
 
 static void print_hardware_address(const astia_nl_link* entry) {
-    if (entry->address_length == 0) {
+    if (entry->address_length == 0 || entry->kind == ASTIA_NL_KIND_LOOPBACK) {
         printf("-\n");
 
         return;
