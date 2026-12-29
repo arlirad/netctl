@@ -146,7 +146,8 @@ for pattern in "NETCTL_SMOKE_OK" "[0-9]+:[[:space:]]+eth0" \
     fi
 done
 
-lo_line=$(grep -E "[0-9]+:[[:space:]]+lo[[:space:]]+loopback" "$log" | head -n 1)
+lo_line=$(grep -E "[0-9]+:[[:space:]]+lo[[:space:]]+loopback" "$log" |
+    head -n 1 | tr -d '\r')
 
 if [ -z "$lo_line" ]; then
     echo "netctl smoke: missing loopback link line" >&2
