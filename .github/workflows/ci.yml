@@ -33,6 +33,27 @@ jobs:
       - name: Expose the pinned LLVM tools
         run: echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
 
+      - name: Check out the external network modules
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: arlirad/astiamod-eth
+          path: astiamod-eth
+          persist-credentials: false
+
+      - name: Check out the external RTL8139 module
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: arlirad/astiamod-rtl8139
+          path: astiamod-rtl8139
+          persist-credentials: false
+
+      - name: Check out the external IP module
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: arlirad/astiamod-ip
+          path: astiamod-ip
+          persist-credentials: false
+
       - name: Initialize the other components
         run: astia/toolchain/init-submodules.sh
 

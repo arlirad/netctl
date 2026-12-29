@@ -39,11 +39,44 @@ test -f "$crt0" || {
     exit 1
 }
 
-cmake --build "$artifact_build" --target eth_module rtl8139_module ip_module
+find_built_module() {
+    name=$1
 
-eth_module=$artifact_build/modules/eth/eth.km
-rtl_module=$artifact_build/modules/rtl8139/rtl8139.km
-ip_module=$artifact_build/modules/ip/ip.km
+    if [ -d "$artifact_build/modules/$name" ]; then
+        find "$artifact_build/modules/$name" -name "$name.km" -print -quit 2>/dev/null
+    fi
+}
+
+build_external_module() {
+    name=$1
+    var=$2
+    repo=
+
+    for base in "$root" "$root/.." "$root/kernel/.."; do
+        if [ -d "$base/astiamod-$name" ]; then
+            repo=$base/astiamod-$name
+            break
+        fi
+    done
+
+    [ -n "$repo" ] || return 0
+
+    out=$build/external-$name
+    kernel_src=${ASTIA_KERNEL_SOURCE_DIR:-$root/kernel}
+    eval "env ASTIA_KERNEL_SOURCE_DIR=\"$kernel_src\" ${var}_BUILD=\"$out\" sh \"$repo/build.sh\" >&2"
+    printf '%s\n' "$out/$name.km"
+}
+
+eth_module=${ASTIA_ETH_KM:-}
+rtl_module=${ASTIA_RTL8139_KM:-}
+ip_module=${ASTIA_IP_KM:-}
+
+[ -n "$eth_module" ] || eth_module=$(build_external_module eth ETH)
+[ -n "$rtl_module" ] || rtl_module=$(build_external_module rtl8139 RTL8139)
+[ -n "$ip_module" ] || ip_module=$(build_external_module ip IP)
+[ -n "$eth_module" ] || eth_module=$(find_built_module eth)
+[ -n "$rtl_module" ] || rtl_module=$(find_built_module rtl8139)
+[ -n "$ip_module" ] || ip_module=$(find_built_module ip)
 
 for module in "$eth_module" "$rtl_module" "$ip_module"; do
     test -f "$module" || {
